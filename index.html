@@ -619,7 +619,7 @@ function exportBackup(){
   const dateStr=`${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}`;
   const a=document.createElement('a');
   a.href=url;
-  a.download=`配当pf_backup_${dateStr}.json`;
+  a.download='配当pf_backup.json';   // 日付なしの決まった名前（2026-12-21）
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
