@@ -1085,25 +1085,44 @@ async function updateAllDividends(){
   btn.disabled=true;
   lastUpdated.textContent='取得中...';
   try{
-    const maxRounds=4;
+    // IRBANKは短時間に集中すると断ってくる（HTTP 302）ので、日本株は5銘柄ずつ間をあけて取る。
+    // 断られた銘柄は、少し長めに待ってから取り直す（2026-12-25）
+    const maxRounds=4,jpChunk=5,chunkGap=1500,retryWait=10000;
+    const wait=ms=>new Promise(r=>setTimeout(r,ms));
+    const total=rows.length;
     let pending=rows.map(r=>({code:r.code,market:r.market}));
     const allDividends={};
     const allMonths={};
     const allCounts={};
     const allErrors={};
     const allHistory={};
+    const showProgress=label=>{lastUpdated.textContent=`${label} ${total-pending.length}/${total}`;};
     for(let round=1;round<=maxRounds&&pending.length;round++){
-      lastUpdated.textContent=round===1?'取得中...':`再試行中(${round-1}/${maxRounds-1})...`;
-      const {dividends,months,counts,errors,history}=await fetchDividendsBatch(pending);
-      Object.assign(allDividends,dividends);
-      Object.assign(allMonths,months);
-      Object.assign(allCounts,counts);
-      Object.assign(allErrors,errors);
-      Object.assign(allHistory,history);
-      pending=pending.filter(c=>!(c.code in dividends));
-      if(pending.length&&round<maxRounds){
-        await new Promise(r=>setTimeout(r,1500));
+      const label=round===1?'取得':'再度';
+      showProgress(label);
+      if(round>1) await wait(retryWait);
+      const us=pending.filter(c=>c.market==='us');
+      const jp=pending.filter(c=>c.market!=='us');
+      const chunks=us.length?[us]:[];
+      for(let i=0;i<jp.length;i+=jpChunk) chunks.push(jp.slice(i,i+jpChunk));
+      let lastError=null;
+      for(let i=0;i<chunks.length;i++){
+        if(i>0) await wait(chunkGap);
+        try{
+          const {dividends,months,counts,errors,history}=await fetchDividendsBatch(chunks[i]);
+          Object.assign(allDividends,dividends);
+          Object.assign(allMonths,months);
+          Object.assign(allCounts,counts);
+          Object.assign(allErrors,errors);
+          Object.assign(allHistory,history);
+          pending=pending.filter(c=>!(c.code in dividends));
+        }catch(e){
+          lastError=e;
+          if(!Object.keys(allDividends).length) throw e; // 最初から通信できないときは、すぐに知らせる
+        }
+        showProgress(label);
       }
+      if(lastError) console.error(lastError);
     }
     let updated=0;
     const skippedJp=[];
